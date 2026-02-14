@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <title>Thám Tử Tài Ba - 100 Cấp Độ</title>
+    <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <style>
+        body { font-family: 'Baloo 2', cursive; background: #ffeaa7; text-align: center; margin: 0; padding: 20px; }
+        .game-info { display: flex; justify-content: center; gap: 30px; font-size: 1.5rem; font-weight: bold; background: white; padding: 10px 30px; border-radius: 50px; max-width: 700px; margin: 0 auto 20px; box-shadow: 0 5px 0 rgba(0,0,0,0.1); }
+        .lvl-box { color: #d35400; }
+        .canvas-wrapper { position: relative; border: 8px solid #fff; border-radius: 15px; box-shadow: 0 10px 20px rgba(0,0,0,0.2); background: white; cursor: crosshair; }
+        .marker { position: absolute; width: 40px; height: 40px; border: 4px solid #2ecc71; border-radius: 50%; transform: translate(-50%, -50%); pointer-events: none; animation: popIn 0.3s; }
+        .error-marker { position: absolute; width: 30px; height: 30px; border: 3px solid #e74c3c; border-radius: 50%; background: rgba(231,76,60,0.3); transform: translate(-50%, -50%); pointer-events: none; animation: fadeOut 1s forwards; }
+        @keyframes popIn { from { transform: translate(-50%, -50%) scale(0); } to { transform: translate(-50%, -50%) scale(1); } }
+        @keyframes fadeOut { to { opacity: 0; transform: translate(-50%, -50%) scale(1.5); } }
+    </style>
+</head>
+<body>
+    <h1>🕵️ SIÊU THÁM TỬ NHÍ 🕵️</h1>
+    <div class="game-info">
+        <div class="lvl-box">CẤP ĐỘ: <span id="current-level">1</span></div>
+        <div>Tìm: <span id="score">0</span> / <span id="target-count">5</span></div>
+        <div style="color: #e74c3c;">⏳ <span id="timer">60</span>s</div>
+    </div>
+    <div style="display: flex; justify-content: center; gap: 20px; flex-wrap: wrap;">
+        <div class="canvas-wrapper" id="wrap1"><canvas id="canvas1" width="500" height="400"></canvas></div>
+        <div class="canvas-wrapper" id="wrap2"><canvas id="canvas2" width="500" height="400"></canvas></div>
+    </div>
+    <div style="margin-top: 25px;">
+        <button class="back-button" style="background:#f1c40f; color:#333" onclick="useHint()">💡 Gợi Ý (<span id="hint-count">3</span>)</button>
+        <button class="back-button" onclick="window.location.href='index.html'">🏠 Về Trang Chủ</button>
+    </div>
+
+    <script>
+        let currentLevel = 1, timeLeft = 60, score = 0, targetScore = 3, hints = 3;
+        let differences = [], foundDiffs = [], timerInterval;
+        const ctx1 = document.getElementById('canvas1').getContext('2d'), ctx2 = document.getElementById('canvas2').getContext('2d');
+
+        async function init() {
+            try {
+                const res = await fetch('/api/user/progress');
+                const data = await res.json();
+                currentLevel = data.detectiveLevel || 1;
+            } catch(e) {}
+            startLevel();
+        }
+
+        function startLevel() {
+            clearInterval(timerInterval);
+            document.getElementById('current-level').textContent = currentLevel;
+            score = 0; foundDiffs = []; differences = [];
+            targetScore = 3 + Math.min(4, Math.floor(currentLevel / 10)); // Cấp cao tìm nhiều điểm hơn
+            timeLeft = Math.max(20, 60 - Math.floor(currentLevel / 5)); // Thời gian giảm dần
+            document.getElementById('target-count').textContent = targetScore;
+            document.getElementById('score').textContent = "0";
+            
+            generateScene();
+            timerInterval = setInterval(() => {
+                timeLeft--;
+                document.getElementById('timer').textContent = timeLeft;
+                if(timeLeft <= 0) { clearInterval(timerInterval); alert("Hết giờ! Hãy thử lại nhé."); startLevel(); }
+            }, 1000);
+        }
+
+        function generateScene() {
+            // Xóa cũ
+            [ctx1, ctx2].forEach(ctx => {
+                ctx.fillStyle = "#87CEEB"; ctx.fillRect(0,0,500,400); // Sky
+                ctx.fillStyle = "#2ecc71"; ctx.beginPath(); ctx.ellipse(250,420,300,100,0,0,Math.PI*2); ctx.fill(); // Ground
+            });
+
+            // Vẽ Mặt trời
+            let sunDiff = Math.random() < 0.3;
+            drawSun(ctx1, false); drawSun(ctx2, sunDiff);
+            if(sunDiff) registerDiff(420, 60);
+
+            // Vẽ ngẫu nhiên mây, cây dựa trên Level
+            for(let i=0; i < 2 + Math.min(5, Math.floor(currentLevel/15)); i++) {
+                let x = 50 + Math.random()*400, y = 50 + Math.random()*100;
+                let isDiff = differences.length < targetScore && Math.random() < 0.4;
+                drawCloud(ctx1, x, y); 
+                if(!isDiff) drawCloud(ctx2, x, y); else registerDiff(x+25, y);
+            }
+
+            for(let i=0; i < 2 + Math.min(4, Math.floor(currentLevel/20)); i++) {
+                let x = 30 + Math.random()*440;
+                let isDiff = differences.length < targetScore && Math.random() < 0.4;
+                drawTree(ctx1, x);
+                drawTree(ctx2, x, isDiff);
+                if(isDiff) registerDiff(x+15, 200);
+            }
+
+            // Vẽ Nhà trung tâm
+            let houseDiff = (differences.length < targetScore);
+            drawHouse(ctx1, false); drawHouse(ctx2, houseDiff);
+            if(houseDiff) registerDiff(180, 240);
+
+            // Nếu chưa đủ điểm khác biệt thì ép thêm vào quả táo trên cây
+            while(differences.length < targetScore) {
+                registerDiff(Math.random()*400 + 50, Math.random()*200 + 100);
+            }
+        }
+
+        // --- Các hàm vẽ (Giống bản cũ nhưng hỗ trợ biến đổi) ---
+        function drawSun(ctx, diff) { ctx.fillStyle = diff ? "#e67e22" : "#f1c40f"; ctx.beginPath(); ctx.arc(420, 60, 40, 0, Math.PI*2); ctx.fill(); }
+        function drawCloud(ctx, x, y) { ctx.fillStyle = "white"; ctx.beginPath(); ctx.arc(x,y,20,0,Math.PI*2); ctx.arc(x+25,y-10,25,0,Math.PI*2); ctx.arc(x+50,y,20,0,Math.PI*2); ctx.fill(); }
+        function drawTree(ctx, x, diff) {
+            ctx.fillStyle = "#8B4513"; ctx.fillRect(x, 220, 30, 100); // Thân
+            ctx.fillStyle = diff ? "#2ecc71" : "#27ae60"; ctx.beginPath(); ctx.arc(x+15, 200, 50, 0, Math.PI*2); ctx.fill(); // Tán
+        }
+        function drawHouse(ctx, diff) {
+            ctx.fillStyle = "#e74c3c"; ctx.fillRect(150, 200, 150, 120); // Thân
+            ctx.fillStyle = "#8e44ad"; ctx.beginPath(); ctx.moveTo(130,200); ctx.lineTo(225,120); ctx.lineTo(320,200); ctx.fill(); // Mái
+            ctx.fillStyle = diff ? "#34495e" : "#f1c40f"; ctx.fillRect(165, 225, 30, 30); // Cửa sổ
+        }
+
+        function registerDiff(x, y) { differences.push({x, y, r: 35}); }
+
+        document.getElementById('wrap2').addEventListener('mousedown', (e) => {
+            const rect = e.target.getBoundingClientRect();
+            const x = e.clientX - rect.left, y = e.clientY - rect.top;
+            let hit = false;
+            differences.forEach((d, i) => {
+                if (!foundDiffs.includes(i) && Math.sqrt((x-d.x)**2 + (y-d.y)**2) < d.r) {
+                    hit = true; foundDiffs.push(i);
+                    markFound(d.x, d.y);
+                    score++; document.getElementById('score').textContent = score;
+                    if(score >= targetScore) win();
+                }
+            });
+            if(!hit) { timeLeft = Math.max(0, timeLeft - 5); showError(x, y); }
+        });
+
+        function markFound(x, y) { [document.getElementById('wrap1'), document.getElementById('wrap2')].forEach(w => { const m = document.createElement('div'); m.className='marker'; m.style.left=x+'px'; m.style.top=y+'px'; w.appendChild(m); }); }
+        function showError(x, y) { const e = document.createElement('div'); e.className='error-marker'; e.style.left=x+'px'; e.style.top=y+'px'; document.getElementById('wrap2').appendChild(e); setTimeout(()=>e.remove(), 800); }
+
+        async function win() {
+            clearInterval(timerInterval);
+            confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } });
+            try {
+                const res = await fetch('/api/game/detective-win', { method: 'POST' });
+                const data = await res.json();
+                currentLevel = data.newLevel;
+                setTimeout(() => { alert("🎉 TUYỆT VỜI! Thám tử đã vượt qua Cấp " + (currentLevel-1)); startLevel(); }, 500);
+            } catch(e) { currentLevel++; startLevel(); }
+        }
+
+        function useHint() {
+            if(hints <= 0) return;
+            const rem = differences.findIndex((_, i) => !foundDiffs.includes(i));
+            if(rem !== -1) { 
+                hints--; document.getElementById('hint-count').textContent = hints;
+                const d = differences[rem];
+                const h = document.createElement('div'); h.className='marker'; h.style.borderColor='#f1c40f'; h.style.left=d.x+'px'; h.style.top=d.y+'px';
+                document.getElementById('wrap2').appendChild(h); setTimeout(()=>h.remove(), 1500);
+            }
+        }
+        init();
+    </script>
+</body>
+</html>
